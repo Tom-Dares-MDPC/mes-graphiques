@@ -1,0 +1,257 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+  :root {
+    --mint: #6EE2C8;
+    --blue: #264B96;
+    --up: #D8532A;
+    --down: #264B96;
+    --text: #222;
+    --axis: #3a3a3a;
+  }
+  html, body { margin: 0; padding: 0; background: transparent; overflow: hidden; }
+  body { font-family: Marianne, "Segoe UI", Arial, Helvetica, sans-serif; color: var(--text); }
+  .chart { position: relative; width: 100%; margin: 0; }
+  svg { display: block; width: 100%; height: auto; overflow: visible; }
+  svg text { font-family: inherit; }
+  .row .hit { fill: transparent; }
+  .row:hover .hit, .row:focus .hit, .row.active .hit { fill: rgba(38, 75, 150, 0.07); }
+  .row { outline: none; cursor: default; }
+  .row:focus-visible .hit { stroke: var(--blue); stroke-width: 1.2; }
+  .tooltip {
+    position: absolute; z-index: 10; pointer-events: none;
+    background: #fff; color: var(--text);
+    border: 1px solid #cfd4dc; border-left: 4px solid var(--blue);
+    border-radius: 4px; padding: 8px 10px;
+    box-shadow: 0 4px 14px rgba(0, 0, 0, .15);
+    font-size: 13px; line-height: 1.45; white-space: nowrap;
+    opacity: 0; transition: opacity .12s ease;
+  }
+  .tooltip.show { opacity: 1; }
+  .tooltip strong.sector { display: block; font-size: 14px; margin-bottom: 4px; }
+  .tooltip .m { margin-top: 5px; }
+  .tooltip .m b { display: block; font-size: 12.5px; }
+  .tooltip .delta { font-weight: 700; }
+  .tooltip .delta.up { color: var(--up); }
+  .tooltip .delta.down { color: var(--down); }
+  .sr-only {
+    position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px;
+    overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0;
+  }
+</style>
+</head>
+<body>
+<div class="chart" id="chart">
+  <svg id="svg" viewBox="0 0 770 414" role="img" aria-describedby="svg-desc" xmlns="http://www.w3.org/2000/svg">
+    <desc id="svg-desc">Trois graphiques en barres horizontales présentant, par secteur, la proportion d'entreprises citant un motif de barrière à l'embauche en octobre 2026 (barres) et en octobre 2022 (points noirs), avec une flèche indiquant le sens de l'évolution : main-d'œuvre compétente indisponible, incertitude sur la situation économique, cotisations sociales trop élevées. Le détail figure dans le tableau de données qui suit.</desc>
+  </svg>
+  <div class="tooltip" id="tip" role="status" aria-live="polite"></div>
+
+  <table class="sr-only">
+    <caption>Proportion d'entreprises citant différents motifs de barrière à l'embauche, en %</caption>
+    <thead>
+      <tr><th scope="col">Secteur</th>
+        <th scope="col">Main-d'œuvre compétente indisponible, oct-26</th><th scope="col">Main-d'œuvre compétente indisponible, oct-22</th>
+        <th scope="col">Incertitude sur la situation économique, oct-26</th><th scope="col">Incertitude sur la situation économique, oct-22</th>
+        <th scope="col">Cotisations sociales trop élevées, oct-26</th><th scope="col">Cotisations sociales trop élevées, oct-22</th></tr>
+    </thead>
+    <tbody id="sr-body"></tbody>
+  </table>
+</div>
+
+<script>
+(function () {
+  "use strict";
+
+  // Source : onglet « Graphique 4.3 » — Insee, enquêtes de conjoncture trimestrielles
+  // [secteur, [oct-26, oct-22] main-d'œuvre, [oct-26, oct-22] incertitude, [oct-26, oct-22] cotisations]
+  // null = ligne vide (séparateur)
+  var DATA = [
+    ["Construction",            [34.2, 49.2], [32.1, 18.3], [20.3, 13.9]],
+    ["Industrie",               [20.8, 39.0], [17.8, 16.8], [8.0, 5.7]],
+    ["Services",                [12.2, 32.1], [16.7, 15.5], [12.3, 8.6]],
+    null,
+    ["Agroalimentaire",         [23.5, 41.8], [15.9, 15.0], [9.1, 5.9]],
+    ["Services aux ménages",    [22.9, 27.3], [20.6, 21.7], [17.9, 22.3]],
+    ["Héberg. et restauration", [22.8, 41.3], [20.5, 17.0], [35.4, 13.9]],
+    ["Activités immobilières",  [22.2, 15.7], [14.7, 4.8],  [5.1, 3.7]],
+    ["Autres Industries",       [20.7, 39.2], [19.3, 17.6], [8.1, 6.2]],
+    ["Transports-entreposage",  [20.3, 34.9], [22.5, 17.4], [13.7, 17.0]],
+    ["Materiels de transport",  [19.0, 30.9], [10.3, 15.9], [6.1, 3.0]],
+    ["Biens d'équipement",      [18.7, 42.0], [21.4, 17.5], [7.0, 6.1]],
+    ["Activités scientifiques", [10.0, 29.2], [18.1, 12.6], [6.6, 3.8]],
+    ["Info. et communication",  [8.0, 22.1],  [18.9, 4.5],  [8.7, 5.7]],
+    ["Services administratifs", [6.1, 35.7],  [11.4, 21.2], [7.4, 7.0]]
+  ];
+
+  var PANELS = [
+    { title: ["Main-d’œuvre compétente", "indisponible"], x0: 131, x1: 283, max: 50, ticks: [0, 10, 20, 30, 40, 50] },
+    { title: ["Incertitude sur la situation", "économique"], x0: 319, x1: 510, max: 40, ticks: [0, 10, 20, 30, 40] },
+    { title: ["Cotisations sociales trop", "élevées"],        x0: 551, x1: 728, max: 40, ticks: [0, 10, 20, 30, 40] }
+  ];
+  var MOTIFS = ["Main-d’œuvre compétente indisponible", "Incertitude sur la situation économique", "Cotisations sociales trop élevées"];
+
+  var NS = "http://www.w3.org/2000/svg";
+  var C = { mint: "#6EE2C8", blue: "#264B96", up: "#D8532A", down: "#264B96", axis: "#3a3a3a", text: "#222" };
+
+  // Géométrie (unités du viewBox)
+  var W = 770, TOP_ROW = 69, PITCH = 21.9, BAR_H = 12, LABEL_X = 122;
+  var AXIS_Y = TOP_ROW + PITCH * (DATA.length - 1) + 19;
+  var AXIS_TOP = TOP_ROW - 14;
+
+  var svg = document.getElementById("svg");
+  var tip = document.getElementById("tip");
+  var chart = document.getElementById("chart");
+
+  function el(name, attrs, parent) {
+    var n = document.createElementNS(NS, name);
+    for (var k in attrs) if (attrs.hasOwnProperty(k)) n.setAttribute(k, attrs[k]);
+    (parent || svg).appendChild(n);
+    return n;
+  }
+  function fr(v) { return v.toFixed(1).replace(".", ","); }
+  function delta(a, b) { return Math.round((a - b) * 10) / 10; }
+  function frDelta(d) {
+    if (d === 0) return "0,0 pt";
+    return (d > 0 ? "+" : "−") + fr(Math.abs(d)) + " pt";
+  }
+  function sx(p, v) { return p.x0 + (v / p.max) * (p.x1 - p.x0); }
+
+  // --- Titres des panneaux, axes et graduations
+  PANELS.forEach(function (p) {
+    var cx = (p.x0 + p.x1) / 2;
+    PANELS_TITLE(p, cx);
+    el("line", { x1: p.x0, y1: AXIS_Y, x2: p.x1, y2: AXIS_Y, stroke: C.axis, "stroke-width": 1 });
+    el("line", { x1: p.x0, y1: AXIS_TOP, x2: p.x0, y2: AXIS_Y, stroke: C.axis, "stroke-width": 1 });
+    p.ticks.forEach(function (t) {
+      el("line", { x1: sx(p, t), y1: AXIS_Y, x2: sx(p, t), y2: AXIS_Y + 5, stroke: C.axis, "stroke-width": 1 });
+      var tl = el("text", { x: sx(p, t), y: AXIS_Y + 17, "text-anchor": "middle", "font-size": 11, fill: C.text });
+      tl.textContent = String(t);
+    });
+  });
+  function PANELS_TITLE(p, cx) {
+    p.title.forEach(function (line, i) {
+      var t = el("text", { x: cx, y: 20 + i * 17, "text-anchor": "middle", "font-size": 13.5, "font-weight": 700, fill: "#1b1b1b" });
+      t.textContent = line;
+    });
+  }
+
+  // --- Lignes
+  var rows = [];
+  DATA.forEach(function (d, i) {
+    if (!d) return;
+    var name = d[0], y = TOP_ROW + PITCH * i;
+    var g = el("g", { "class": "row", tabindex: "0", "data-i": i });
+    el("rect", { "class": "hit", x: 0, y: y - PITCH / 2, width: W, height: PITCH }, g);
+
+    var lab = el("text", { x: LABEL_X, y: y + 3.8, "text-anchor": "end", "font-size": 10.3, fill: C.text }, g);
+    lab.textContent = name;
+
+    var vals = [];
+    PANELS.forEach(function (p, k) {
+      var v26 = d[k + 1][0], v22 = d[k + 1][1], dd = delta(v26, v22);
+      vals.push({ v26: v26, v22: v22, d: dd });
+
+      // barre oct-26
+      el("rect", { x: p.x0, y: y - BAR_H / 2, width: sx(p, v26) - p.x0, height: BAR_H, fill: C.mint }, g);
+      var val = el("text", { x: p.x0 + 4, y: y + 3.4, "font-size": 9.5, "font-weight": 700, fill: "#000" }, g);
+      val.textContent = String(Math.round(v26));
+
+      // flèche d'évolution (point oct-22 -> extrémité de la barre oct-26)
+      if (dd !== 0) {
+        var up = dd > 0, col = up ? C.up : C.down;
+        var tipX = sx(p, v26), dotX = sx(p, v22), dir = up ? 1 : -1;
+        var HL = 8, HW = 4.6;
+        var baseX = tipX - dir * HL;
+        if ((baseX - dotX) * dir > 0) {
+          el("line", { x1: dotX, y1: y, x2: baseX, y2: y, stroke: col, "stroke-width": 1.1 }, g);
+        }
+        el("polygon", { points: tipX + "," + y + " " + baseX + "," + (y - HW) + " " + baseX + "," + (y + HW), fill: col }, g);
+      }
+      // point oct-22
+      el("circle", { cx: sx(p, v22), cy: y, r: 3.6, fill: "#000" }, g);
+    });
+
+    g.setAttribute("aria-label", name + " : " + vals.map(function (v, k) {
+      return MOTIFS[k] + ", " + fr(v.v26) + " % en octobre 2026, " + fr(v.v22) + " % en octobre 2022, écart " + frDelta(v.d);
+    }).join(" ; "));
+    rows.push({ g: g, name: name, vals: vals });
+  });
+
+  // --- Légende (panneau central)
+  var LX = 447, LY = 118;
+  el("rect", { x: LX, y: LY - 6, width: 11, height: 11, fill: C.mint });
+  var l1 = el("text", { x: LX + 18, y: LY + 4, "font-size": 12, fill: C.text }); l1.textContent = "oct-26";
+  el("circle", { cx: LX + 5.5, cy: LY + 26, r: 3.6, fill: "#000" });
+  var l2 = el("text", { x: LX + 18, y: LY + 30, "font-size": 12, fill: C.text }); l2.textContent = "oct-22";
+
+  // --- Tableau accessible
+  var body = document.getElementById("sr-body");
+  rows.forEach(function (r) {
+    var tr = document.createElement("tr");
+    var cells = [r.name];
+    r.vals.forEach(function (v) { cells.push(fr(v.v26) + " %", fr(v.v22) + " %"); });
+    cells.forEach(function (txt, k) {
+      var c = document.createElement(k === 0 ? "th" : "td");
+      if (k === 0) c.scope = "row";
+      c.textContent = txt; tr.appendChild(c);
+    });
+    body.appendChild(tr);
+  });
+
+  // --- Infobulle
+  function show(r, clientX, clientY) {
+    var html = "<strong class='sector'>" + r.name + "</strong>";
+    r.vals.forEach(function (v, k) {
+      var cls = v.d > 0 ? "up" : v.d < 0 ? "down" : "";
+      html += "<div class='m'><b>" + MOTIFS[k] + "</b>" +
+        "oct-22 : " + fr(v.v22) + " % · oct-26 : " + fr(v.v26) + " %<br>" +
+        "Écart : <span class='delta " + cls + "'>" + frDelta(v.d) + "</span></div>";
+    });
+    tip.innerHTML = html;
+    tip.classList.add("show");
+    place(clientX, clientY);
+  }
+  function place(clientX, clientY) {
+    var cb = chart.getBoundingClientRect();
+    var tw = tip.offsetWidth, th = tip.offsetHeight;
+    var x = clientX - cb.left + 14, y = clientY - cb.top - th - 10;
+    if (x + tw > cb.width) x = clientX - cb.left - tw - 14;
+    if (x < 0) x = 0;
+    if (y < 0) y = clientY - cb.top + 16;
+    if (y + th > cb.height) y = Math.max(0, cb.height - th);
+    tip.style.left = x + "px";
+    tip.style.top = y + "px";
+  }
+  function hide() {
+    tip.classList.remove("show");
+    rows.forEach(function (r) { r.g.classList.remove("active"); });
+  }
+
+  rows.forEach(function (r) {
+    r.g.addEventListener("mouseenter", function (e) { show(r, e.clientX, e.clientY); });
+    r.g.addEventListener("mousemove", function (e) { place(e.clientX, e.clientY); });
+    r.g.addEventListener("mouseleave", hide);
+    r.g.addEventListener("focus", function () {
+      var b = r.g.getBoundingClientRect();
+      r.g.classList.add("active");
+      show(r, b.left + b.width / 2, b.top + b.height / 2);
+    });
+    r.g.addEventListener("blur", hide);
+    r.g.addEventListener("touchstart", function (e) {
+      var t0 = e.touches[0];
+      rows.forEach(function (o) { o.g.classList.remove("active"); });
+      r.g.classList.add("active");
+      show(r, t0.clientX, t0.clientY);
+    }, { passive: true });
+  });
+  document.addEventListener("touchstart", function (e) {
+    if (!e.target.closest || !e.target.closest(".row")) hide();
+  }, { passive: true });
+})();
+</script>
+</body>
+</html>
