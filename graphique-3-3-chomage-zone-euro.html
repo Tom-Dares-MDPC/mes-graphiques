@@ -230,5 +230,20 @@
   }, { passive: true });
 })();
 </script>
+  <script>
+  (function () {
+    var params = new URLSearchParams(window.location.search);
+    var embedId = params.get('embedId');
+    if (!embedId) return;
+
+    function sendHeight() {
+      var h = document.documentElement.scrollHeight;
+      window.parent.postMessage({ type: 'daresHeight', id: embedId, height: h }, '*');
+    }
+    window.addEventListener('load', sendHeight);
+    window.addEventListener('resize', sendHeight);
+    if (window.ResizeObserver) new ResizeObserver(sendHeight).observe(document.body);
+  })();
+</script>
 </body>
 </html>
