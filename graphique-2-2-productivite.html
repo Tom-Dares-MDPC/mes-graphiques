@@ -1,0 +1,282 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+  :root {
+    --mint: #6EE2C8;
+    --mint-dark: #35B59B;
+    --violet: #C9A2D6;
+    --violet-dark: #A8509E;
+    --blue: #264B96;
+    --text: #222;
+    --axis: #3a3a3a;
+  }
+  html, body { margin: 0; padding: 0; background: transparent; overflow: hidden; }
+  body { font-family: Marianne, "Segoe UI", Arial, Helvetica, sans-serif; color: var(--text); }
+  .chart { position: relative; width: 100%; margin: 0; }
+  svg { display: block; width: 100%; height: auto; overflow: visible; }
+  svg text { font-family: inherit; }
+  .row .hit { fill: transparent; }
+  .row:hover .hit, .row:focus .hit, .row.active .hit { fill: rgba(38, 75, 150, 0.08); }
+  .row { outline: none; cursor: default; }
+  .row:focus-visible .hit { stroke: var(--blue); stroke-width: 1; }
+  .tooltip {
+    position: absolute; z-index: 10; pointer-events: none;
+    background: #fff; color: var(--text);
+    border: 1px solid #cfd4dc; border-left: 4px solid var(--blue);
+    border-radius: 4px; padding: 8px 10px;
+    box-shadow: 0 4px 14px rgba(0, 0, 0, .15);
+    font-size: 13px; line-height: 1.45; white-space: nowrap;
+    opacity: 0; transition: opacity .12s ease;
+  }
+  .tooltip.show { opacity: 1; }
+  .tooltip strong { display: block; font-size: 14px; margin-bottom: 2px; }
+  .tooltip .sw { display: inline-block; width: 9px; height: 9px; margin-right: 6px; vertical-align: baseline; }
+  .tooltip .dt { display: inline-block; width: 9px; height: 9px; margin-right: 6px; border-radius: 50%; background: #000; }
+  .tooltip .tot { margin-top: 3px; padding-top: 3px; border-top: 1px solid #e2e5ea; font-weight: 700; }
+  .sr-only {
+    position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px;
+    overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0;
+  }
+</style>
+</head>
+<body>
+<div class="chart" id="chart">
+  <svg id="svg" viewBox="-20 40 840 440" role="img" aria-describedby="svg-desc" xmlns="http://www.w3.org/2000/svg">
+    <desc id="svg-desc">Deux graphiques en barres horizontales empilées présentant la décomposition de l'évolution de la productivité du travail salarié, par pays de la zone euro, entre le T4 2019 et le T1 2023 puis entre le T1 2023 et le T2 2026. Chaque barre montre la contribution de la valeur ajoutée et celle de l'emploi salarié ; un point noir indique la croissance de la productivité. Le détail figure dans les tableaux de données qui suivent.</desc>
+  </svg>
+  <div class="tooltip" id="tip" role="status" aria-live="polite"></div>
+  <div id="sr"></div>
+</div>
+
+<script>
+(function () {
+  "use strict";
+
+  // Source : onglet « Graphique 2.2 » — [pays, contribution valeur ajoutée, contribution emploi salarié, croissance de la productivité]
+  // Ordre du fichier Excel, inversé plus bas pour reproduire l'ordre d'affichage (de haut en bas)
+  var P1 = [
+    ["Irlande", 27.3, -11.8, 15.5], ["Bulgarie", 8.6, 2.2, 10.8], ["Lettonie", 4.6, 4.3, 8.9],
+    ["Slovénie", 9.5, -2.6, 6.9], ["Slovaquie", 3.9, 1.8, 5.7], ["Pays-Bas", 8.1, -4.1, 4.0],
+    ["Portugal", 6.0, -2.7, 3.3], ["Autriche", 5.8, -2.9, 2.9], ["Belgique", 5.1, -2.6, 2.5],
+    ["Italie", 7.0, -4.7, 2.3], ["Espagne", 2.8, -0.8, 2.0], ["Lituanie", 8.8, -6.9, 1.9],
+    ["Zone euro", 4.5, -2.9, 1.6], ["Estonie", 3.1, -2.5, 0.6], ["Allemagne", 0.6, -0.5, 0.1],
+    ["France", 2.9, -5.6, -2.7], ["Finlande", 0.8, -4.4, -3.6], ["Grèce", 7.1, -11.7, -4.6],
+    ["Luxembourg", 0.7, -6.5, -5.8]
+  ].reverse();
+  var P2 = [
+    ["Lituanie", 12.1, -0.1, 12.0], ["Slovénie", 8.2, 2.4, 10.6], ["Irlande", 12.0, -3.2, 8.8],
+    ["Lettonie", 5.1, 0.9, 6.0], ["Slovaquie", 4.9, 0.7, 5.6], ["France", 5.0, 0.5, 5.5],
+    ["Finlande", 1.2, 4.1, 5.3], ["Bulgarie", 5.9, -1.1, 4.8], ["Belgique", 2.3, 0.9, 3.2],
+    ["Estonie", 0.5, 2.3, 2.8], ["Portugal", 7.5, -5.1, 2.4], ["Allemagne", -0.1, 1.7, 1.6],
+    ["Zone euro", 3.5, -2.1, 1.4], ["Pays-Bas", 3.2, -1.9, 1.3], ["Luxembourg", 1.5, -1.6, -0.1],
+    ["Autriche", -2.1, 2.0, -0.1], ["Espagne", 9.1, -11.2, -2.1], ["Italie", 2.5, -4.8, -2.3],
+    ["Grèce", 5.5, -7.8, -2.3]
+  ].reverse();
+
+  var HIGHLIGHT = { "France": true, "Zone euro": true };
+  var NS = "http://www.w3.org/2000/svg";
+  var C = {
+    mint: "#6EE2C8", mintD: "#35B59B", vio: "#C9A2D6", vioD: "#A8509E",
+    blue: "#264B96", axis: "#3a3a3a", text: "#222", grid: "#8a8a8a"
+  };
+
+  // Géométrie (unités du viewBox)
+  var VMIN = -20, VMAX = 30, SCALE = 4.92;
+  var TOP = 39.4, ROW_H = 15.2, BAR_H = 10.4, DOT_R = 3.5;
+  var N = P1.length;
+  var AXIS_Y = TOP + ROW_H * N;
+  var PANELS = [
+    { data: P1, x0: 76, title: "Évolution entre le T4 2019 et le T1 2023", cap: "T4 2019 – T1 2023" },
+    { data: P2, x0: 408, title: "Évolution entre le T1 2023 et le T2 2026", cap: "T1 2023 – T2 2026" }
+  ];
+
+  var svg = document.getElementById("svg");
+  var tip = document.getElementById("tip");
+  var chart = document.getElementById("chart");
+  var sr = document.getElementById("sr");
+
+  function el(name, attrs, parent) {
+    var n = document.createElementNS(NS, name);
+    for (var k in attrs) if (attrs.hasOwnProperty(k)) n.setAttribute(k, attrs[k]);
+    (parent || svg).appendChild(n);
+    return n;
+  }
+  function fr(v) { return v.toFixed(1).replace(".", ","); }
+  function sgn(v) { return (v > 0 ? "+" : v < 0 ? "−" : "") + fr(Math.abs(v)); }
+  function nb(v) { return sgn(v) + "\u00A0%"; }
+
+  var rowsAll = [];
+
+  PANELS.forEach(function (P, pi) {
+    var X = function (v) { return P.x0 + (v - VMIN) * SCALE; };
+    var X0 = X(0);
+    var cy = function (i) { return TOP + ROW_H * i + ROW_H / 2; };
+
+    // Titre du panneau
+    var t = el("text", {
+      x: (X(VMIN) + X(VMAX)) / 2, y: 18, "text-anchor": "middle",
+      "font-size": 13, "font-weight": 700, fill: C.text
+    });
+    t.textContent = P.title;
+
+    // Lignes
+    P.data.forEach(function (d, i) {
+      var name = d[0], va = d[1], em = d[2], pr = d[3], y = cy(i);
+      var hl = !!HIGHLIGHT[name];
+      var g = el("g", { "class": "row", tabindex: "0" });
+      el("rect", { "class": "hit", x: P.x0 - 70, y: y - ROW_H / 2, width: 70 + 50 * SCALE + 4, height: ROW_H }, g);
+
+      // Segments empilés (positifs vers la droite, négatifs vers la gauche)
+      var pos = 0, neg = 0, segs = [];
+      [[va, hl ? C.vioD : C.vio, "va"], [em, hl ? C.mintD : C.mint, "em"]].forEach(function (s) {
+        var v = s[0], a, b;
+        if (v >= 0) { a = pos; b = pos + v; pos = b; } else { b = neg; a = neg + v; neg = a; }
+        segs.push({ a: a, b: b, fill: s[1] });
+      });
+
+      // Trait pointillé depuis l'axe vers le début des éléments
+      var leftmost = Math.min(neg, pr, 0);
+      el("line", {
+        x1: X(VMIN) - 8, y1: y, x2: X(leftmost), y2: y,
+        stroke: C.blue, "stroke-width": 1, "stroke-dasharray": "1 2.2", "stroke-linecap": "round"
+      }, g);
+
+      segs.forEach(function (s) {
+        if (s.b - s.a === 0) return;
+        el("rect", { x: X(s.a), y: y - BAR_H / 2, width: (s.b - s.a) * SCALE, height: BAR_H, fill: s.fill }, g);
+      });
+
+      // Point = croissance de la productivité
+      el("circle", { cx: X(pr), cy: y, r: DOT_R, fill: "#000", stroke: "#fff", "stroke-width": 1 }, g);
+
+      // Libellé pays (aligné à droite)
+      var lx = X(VMIN) - 14;
+      var lab = el("text", {
+        x: lx, y: y + 3.8, "text-anchor": "end", "font-size": 11,
+        "font-weight": hl ? 700 : 400, fill: hl ? "#fff" : C.text
+      }, g);
+      lab.textContent = name;
+      if (hl) {
+        var w;
+        try { w = lab.getBBox().width; } catch (e) { w = name.length * 6.6; }
+        var bg = el("rect", { x: lx - w - 5, y: y - 8, width: w + 10, height: 16, fill: C.blue }, null);
+        g.insertBefore(bg, lab);
+      }
+
+      g.setAttribute("aria-label",
+        name + ", " + P.cap + " : contribution de la valeur ajoutée " + nb(va) +
+        ", contribution de l'emploi salarié " + nb(em) + ", croissance de la productivité " + nb(pr));
+      rowsAll.push({ g: g, name: name, va: va, em: em, pr: pr, cap: P.cap, hl: hl });
+    });
+
+    // Axe vertical (zéro) et axe horizontal avec graduations
+    el("line", { x1: X0, y1: TOP, x2: X0, y2: AXIS_Y, stroke: C.grid, "stroke-width": 1 });
+    el("line", { x1: X(VMIN), y1: AXIS_Y, x2: X(VMAX), y2: AXIS_Y, stroke: C.axis, "stroke-width": 1 });
+    for (var v = VMIN; v <= VMAX; v += 10) {
+      el("line", { x1: X(v), y1: AXIS_Y, x2: X(v), y2: AXIS_Y + 4, stroke: C.axis, "stroke-width": 1 });
+      var tl = el("text", { x: X(v), y: AXIS_Y + 16, "text-anchor": "middle", "font-size": 11, fill: C.text });
+      tl.textContent = (v < 0 ? "−" : "") + Math.abs(v);
+    }
+
+    // Tableau accessible
+    var tb = document.createElement("table");
+    tb.className = "sr-only";
+    tb.innerHTML = "<caption>Décomposition de l'évolution de la productivité du travail salarié, " + P.cap + ", en %</caption>" +
+      "<thead><tr><th scope='col'>Pays</th><th scope='col'>Contribution de la valeur ajoutée</th>" +
+      "<th scope='col'>Contribution de l'emploi salarié</th><th scope='col'>Croissance de la productivité</th></tr></thead>";
+    var body = document.createElement("tbody");
+    P.data.forEach(function (d) {
+      var tr = document.createElement("tr");
+      [d[0], nb(d[1]), nb(d[2]), nb(d[3])].forEach(function (txt, k) {
+        var c = document.createElement(k === 0 ? "th" : "td");
+        if (k === 0) c.scope = "row";
+        c.textContent = txt; tr.appendChild(c);
+      });
+      body.appendChild(tr);
+    });
+    tb.appendChild(body);
+    sr.appendChild(tb);
+  });
+
+  // --- Légende (à droite du second panneau)
+  var LX = 569;
+  el("rect", { x: LX, y: 82, width: 11, height: 11, fill: C.vio });
+  ["Contribution de", "la valeur ajoutée", "(+)"].forEach(function (s, k) {
+    var x = el("text", { x: LX + 16, y: 90 + k * 13, "font-size": 11, fill: C.text }); x.textContent = s;
+  });
+  el("rect", { x: LX, y: 132, width: 11, height: 11, fill: C.mint });
+  ["Contribution de", "l'emploi salarié (-)"].forEach(function (s, k) {
+    var x = el("text", { x: LX + 16, y: 140 + k * 13, "font-size": 11, fill: C.text }); x.textContent = s;
+  });
+  el("circle", { cx: LX + 5.5, cy: 187, r: DOT_R, fill: "#000" });
+  ["Croissance de la", "productivité"].forEach(function (s, k) {
+    var x = el("text", { x: LX + 16, y: 190 + k * 13, "font-size": 11, fill: C.text }); x.textContent = s;
+  });
+
+  // --- Infobulle
+  function show(r, cx, cy) {
+    tip.innerHTML =
+      "<strong>" + r.name + "</strong>" +
+      "<span style='color:#666'>" + r.cap + "</span><br>" +
+      "<span class='sw' style='background:" + (r.hl ? C.vioD : C.vio) + "'></span>Valeur ajoutée : " + nb(r.va) + "<br>" +
+      "<span class='sw' style='background:" + (r.hl ? C.mintD : C.mint) + "'></span>Emploi salarié : " + nb(r.em) + "<br>" +
+      "<div class='tot'><span class='dt'></span>Productivité : " + nb(r.pr) + "</div>";
+    tip.classList.add("show");
+    place(cx, cy);
+  }
+  function place(cx, cy) {
+    var cb = chart.getBoundingClientRect();
+    var tw = tip.offsetWidth, th = tip.offsetHeight;
+    var x = cx - cb.left + 14, y = cy - cb.top - th - 10;
+    if (x + tw > cb.width) x = cx - cb.left - tw - 14;
+    if (x < 0) x = 0;
+    if (y < 0) y = cy - cb.top + 16;
+    tip.style.left = x + "px";
+    tip.style.top = y + "px";
+  }
+  function hide() {
+    tip.classList.remove("show");
+    rowsAll.forEach(function (r) { r.g.classList.remove("active"); });
+  }
+
+  rowsAll.forEach(function (r) {
+    r.g.addEventListener("mouseenter", function (e) { show(r, e.clientX, e.clientY); });
+    r.g.addEventListener("mousemove", function (e) { place(e.clientX, e.clientY); });
+    r.g.addEventListener("mouseleave", hide);
+    r.g.addEventListener("focus", function () {
+      var b = r.g.getBoundingClientRect();
+      r.g.classList.add("active");
+      show(r, b.left + b.width / 2, b.top + b.height / 2);
+    });
+    r.g.addEventListener("blur", hide);
+    r.g.addEventListener("touchstart", function (e) {
+      var t0 = e.touches[0];
+      rowsAll.forEach(function (o) { o.g.classList.remove("active"); });
+      r.g.classList.add("active");
+      show(r, t0.clientX, t0.clientY);
+    }, { passive: true });
+  });
+  document.addEventListener("touchstart", function (e) {
+    if (!e.target.closest || !e.target.closest(".row")) hide();
+  }, { passive: true });
+})();
+</script>
+<script>
+  (function () {
+    var params = new URLSearchParams(window.location.search);
+    var embedId = params.get('embedId');
+    if (!embedId) return;
+    function sendHeight() {
+      var h = document.documentElement.scrollHeight;
+      window.parent.postMessage({ type: 'daresHeight', id: embedId, height: h }, '*');
+    }
+    window.addEventListener('load', sendHeight);
+    window.addEventListener('resize', sendHeight);
+    if (window.ResizeObserver) new ResizeObserver(sendHeight).observe(document.body);
+  })();
+</script>
+</body>
+</html>
