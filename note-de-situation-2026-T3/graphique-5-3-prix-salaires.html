@@ -47,7 +47,7 @@
 </head>
 <body>
 <div class="chart" id="chart">
-  <svg id="svg" viewBox="-14 0 700 332" role="img" aria-describedby="svg-desc" xmlns="http://www.w3.org/2000/svg">
+  <svg id="svg" viewBox="0 0 660 332" role="img" aria-describedby="svg-desc" xmlns="http://www.w3.org/2000/svg">
     <desc id="svg-desc">Graphique en points reliés : évolution des salaires mensuels de base entre le 1er trimestre 2021 et le 2e trimestre 2026, en %, par secteur et par catégorie socioprofessionnelle (ouvriers, employés, cadres, ensemble), comparée à l'inflation hors tabac de 16,6 %. Pour l'ensemble des secteurs : ouvriers 17,4 %, employés 16,9 %, cadres 13,9 %, ensemble 15,8 %. Le détail figure dans le tableau de données qui suit.</desc>
   </svg>
   <div class="tooltip" id="tip" role="status" aria-live="polite"></div>
@@ -128,7 +128,7 @@
     var mn = Math.min.apply(null, vals), mx = Math.max.apply(null, vals);
     var g = el("g", { "class": "row", tabindex: "0" });
 
-    el("rect", { "class": "hit", x: -14, y: y - ROW_H / 2, width: 700, height: ROW_H }, g);
+    el("rect", { "class": "hit", x: 0, y: y - ROW_H / 2, width: 660, height: ROW_H }, g);
 
     // pointillés bleus : de l'axe à la valeur minimale
     el("line", { x1: X0, y1: y, x2: sx(mn), y2: y, stroke: C.ens, "stroke-width": 1.2, "stroke-dasharray": "1.2 2" }, g);
@@ -164,7 +164,7 @@
   b2.textContent = "le T1 2021 et le T2 2026";
 
   // --- Légende
-  var LX = 520;
+  var LX = 527;
   el("circle", { cx: LX, cy: 192, r: 4, fill: C.ouv });
   var g1 = el("text", { x: LX + 13, y: 196, "font-size": 11, fill: C.text }); g1.textContent = "Ouvriers";
   el("rect", { x: LX - 3.6, y: 216 - 3.6, width: 7.2, height: 7.2, fill: "#fff", stroke: C.emp, "stroke-width": 1.3 });
