@@ -1,0 +1,358 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+  :root {
+    --con: #E4917C;
+    --ind: #A64F9C;
+    --ser: #4DA59E;
+    --blue: #264B96;
+    --up: #D8532A;
+    --down: #264B96;
+    --text: #222;
+    --axis: #264B96;
+  }
+  html, body { margin: 0; padding: 0; background: transparent; overflow: hidden; }
+  body { font-family: Marianne, "Segoe UI", Arial, Helvetica, sans-serif; color: var(--text); }
+  .chart { position: relative; width: 100%; margin: 0; }
+  svg { display: block; width: 100%; height: auto; overflow: visible; }
+  svg text { font-family: inherit; }
+  .row .hit { fill: transparent; }
+  .row:hover .hit, .row:focus .hit, .row.active .hit { fill: rgba(38, 75, 150, 0.07); }
+  .row { outline: none; cursor: default; }
+  .row:focus-visible .hit { stroke: var(--blue); stroke-width: 1.5; }
+  #lineHit { outline: none; cursor: default; }
+  #lineHit:focus-visible .focus-ring { stroke: var(--blue); stroke-width: 1.5; }
+  .focus-ring { fill: transparent; stroke: none; }
+  .tooltip {
+    position: absolute; z-index: 10; pointer-events: none;
+    background: #fff; color: var(--text);
+    border: 1px solid #cfd4dc; border-left: 4px solid var(--blue);
+    border-radius: 4px; padding: 8px 10px;
+    box-shadow: 0 4px 14px rgba(0, 0, 0, .15);
+    font-size: 13px; line-height: 1.45; white-space: nowrap;
+    opacity: 0; transition: opacity .12s ease;
+  }
+  .tooltip.show { opacity: 1; }
+  .tooltip strong.h { display: block; font-size: 14px; margin-bottom: 3px; }
+  .tooltip .sw { display: inline-block; width: 10px; height: 10px; margin-right: 6px; vertical-align: baseline; }
+  .tooltip .m { margin-top: 5px; }
+  .tooltip .m:first-of-type { margin-top: 0; }
+  .tooltip .delta { font-weight: 700; }
+  .tooltip .delta.up { color: var(--up); }
+  .tooltip .delta.down { color: var(--down); }
+  .tooltip .nd { color: #555; }
+  .sr-only {
+    position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px;
+    overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0;
+  }
+</style>
+</head>
+<body>
+<div class="chart" id="chart">
+  <svg id="svg" viewBox="0 0 1100 445" role="img" aria-describedby="svg-desc" xmlns="http://www.w3.org/2000/svg">
+    <desc id="svg-desc">Deux graphiques. À gauche, courbes trimestrielles de la proportion d'entreprises déclarant des barrières à l'embauche, de 2017 à octobre 2026, pour la construction, l'industrie et les services ; la question n'a pas été posée entre octobre 2020 et octobre 2021. À droite, barres horizontales de la proportion d'entreprises par motif de barrière à l'embauche en octobre 2026, avec un point indiquant la valeur d'octobre 2025. En octobre 2026, les barrières à l'embauche concernent 49,7 % des entreprises de la construction, 31,6 % de l'industrie et 28,3 % des services. Le détail figure dans les tableaux de données qui suivent.</desc>
+  </svg>
+  <div class="tooltip" id="tip" role="status" aria-live="polite"></div>
+  <div id="sr"></div>
+</div>
+
+<script>
+(function () {
+  "use strict";
+
+  // Source : onglet « Graphique 4.2 » — Insee, enquêtes de conjoncture trimestrielles
+  // [année, mois, construction, industrie, services] ; null = question non posée
+  var TS = [[2017, 4, 65.9, 43.8, 37.1], [2017, 7, 68.6, 47.9, 39.4], [2017, 10, 64.4, 49.1, 41.1], [2018, 1, 61.6, 49, 39], [2018, 4, 66.9, 48.8, 39.5], [2018, 7, 64.9, 50.5, 34.2], [2018, 10, 66.9, 51.2, 41.3], [2019, 1, 67.8, 53.9, 38.8], [2019, 4, 68.9, 51.4, 43.3], [2019, 7, 66.7, 52, 38.2], [2019, 10, 66.8, 53.2, 37.7], [2020, 1, 64.6, 51.2, 37.7], [2020, 4, 19.9, 22.1, 19.2], [2020, 7, 47.4, 34.9, 33.5], [2020, 10, null, null, null], [2021, 1, null, null, null], [2021, 4, null, null, null], [2021, 7, null, null, null], [2021, 10, null, null, null], [2022, 1, 51.9, 36.6, 29.8], [2022, 4, 53.7, 39.5, 26.6], [2022, 7, 58.7, 44.5, 36.5], [2022, 10, 55, 44.3, 38.1], [2023, 1, 53.2, 41.4, 31.3], [2023, 4, 51.6, 41.1, 34.8], [2023, 7, 51, 39.3, 27.7], [2023, 10, 50.7, 39.3, 30.6], [2024, 1, 48.6, 35.7, 24.2], [2024, 4, 48.7, 36.6, 26.1], [2024, 7, 48.4, 34.3, 24.9], [2024, 10, 46.8, 33.6, 25.4], [2025, 1, 47.4, 32.4, 25.7], [2025, 4, 46.9, 32.2, 23.1], [2025, 7, 48.4, 33, 22.3], [2025, 10, 46.5, 33.5, 25.3], [2026, 1, 44.8, 31.3, 22.3], [2026, 4, 47.6, 31.9, 21.1], [2026, 7, 47.7, 30.7, 27.6], [2026, 10, 49.7, 31.6, 28.3]];
+  // [motif, [construction, industrie, services] oct-26, [construction, industrie, services] oct-25]
+  var MOT = [["Barrières à l’embauche", [49.7, 31.6, 28.3], [46.5, 33.5, 25.3]], ["Main-d’oeuvre compétente indisponible", [34.2, 20.8, 12.2], [32.3, 21.4, 15]], ["Incertitude sur la situation économique", [32.1, 17.8, 16.7], [28.1, 17.8, 15]], ["Coûts liés à l’emploi", [24.5, 11.2, 15.9], [19.6, 9.7, 13.5]], ["Réglementation", [12.5, 4.7, 6.5], [11, 4.3, 5.9]], ["Autres motifs", [3, 3.4, 4.8], [3.1, 3.9, 2.7]]];
+
+  var SER = [
+    { k: "Construction", c: "#E4917C" },
+    { k: "Industrie",    c: "#A64F9C" },
+    { k: "Services",     c: "#4DA59E" }
+  ];
+  var MOIS = ["", "janvier", "", "", "avril", "", "", "juillet", "", "", "octobre", "", ""];
+  var MABR = ["", "janv.", "", "", "avr.", "", "", "juil.", "", "", "oct.", "", ""];
+
+  var NS = "http://www.w3.org/2000/svg";
+  var C = { axis: "#264B96", text: "#222" };
+  var FS = 15.5;
+
+  var svg = document.getElementById("svg");
+  var tip = document.getElementById("tip");
+  var chart = document.getElementById("chart");
+  var sr = document.getElementById("sr");
+
+  function el(name, attrs, parent) {
+    var n = document.createElementNS(NS, name);
+    for (var k in attrs) if (attrs.hasOwnProperty(k)) n.setAttribute(k, attrs[k]);
+    (parent || svg).appendChild(n);
+    return n;
+  }
+  function fr(v) { return v.toFixed(1).replace(".", ","); }
+  function delta(a, b) { return Math.round((a - b) * 10) / 10; }
+  function frDelta(d) {
+    if (d === 0) return "0,0 pt";
+    return (d > 0 ? "+" : "−") + fr(Math.abs(d)) + " pt";
+  }
+  function txt(x, y, s, attrs, parent) {
+    var a = { x: x, y: y, "font-size": FS, fill: C.text };
+    for (var k in attrs) a[k] = attrs[k];
+    var t = el("text", a, parent); t.textContent = s; return t;
+  }
+
+  // ============ Panneau gauche : évolution trimestrielle ============
+  var LX0 = 52, QW = 11.4, LTOP = 60, LBOT = 400, LMAX = 80;
+  var lx = function (i) { return LX0 + i * QW; };            // i = trimestres depuis janv. 2017
+  var ly = function (v) { return LBOT - v / LMAX * (LBOT - LTOP); };
+  function qIndex(y, m) { return (y - 2017) * 4 + (m - 1) / 3; }
+
+  txt(276, 27, "Évolution des barrières à l’embauche", { "text-anchor": "middle", "font-size": 19.5, "font-weight": 700, fill: "#1b1b1b" });
+
+  // axes
+  el("line", { x1: LX0, y1: LTOP - 4, x2: LX0, y2: LBOT, stroke: C.axis, "stroke-width": 1.3 });
+  el("line", { x1: LX0, y1: LBOT, x2: lx(39) + 4, y2: LBOT, stroke: C.axis, "stroke-width": 1.3 });
+  for (var v = 0; v <= LMAX; v += 10) {
+    el("line", { x1: LX0 - 5, y1: ly(v), x2: LX0, y2: ly(v), stroke: C.axis, "stroke-width": 1.3 });
+    txt(LX0 - 10, ly(v) + 5.5, String(v), { "text-anchor": "end" });
+  }
+  for (var yr = 2017; yr <= 2026; yr++) {
+    var tx = lx((yr - 2017) * 4);
+    el("line", { x1: tx, y1: LBOT, x2: tx, y2: LBOT + 5, stroke: C.axis, "stroke-width": 1.3 });
+    var tl = txt(tx + 8, LBOT + 18, String(yr), { "text-anchor": "end" });
+    tl.setAttribute("transform", "rotate(-45 " + (tx + 8) + " " + (LBOT + 18) + ")");
+  }
+
+  // courbes (segments interrompus quand la valeur est absente)
+  SER.forEach(function (s, k) {
+    var d = "", pen = false;
+    TS.forEach(function (r) {
+      var v = r[2 + k];
+      if (v === null) { pen = false; return; }
+      var i = qIndex(r[0], r[1]);
+      d += (pen ? "L" : "M") + lx(i).toFixed(1) + " " + ly(v).toFixed(1) + " ";
+      pen = true;
+    });
+    el("path", { d: d, fill: "none", stroke: s.c, "stroke-width": 2.4, "stroke-linejoin": "round", "stroke-linecap": "round" });
+  });
+
+  // légende gauche
+  SER.forEach(function (s, k) {
+    var y = 70 + k * 27;
+    el("line", { x1: 344, y1: y, x2: 384, y2: y, stroke: s.c, "stroke-width": 2.8, "stroke-linecap": "round" });
+    txt(389, y + 5.5, s.k);
+  });
+
+  // repère de survol
+  var guide = el("line", { x1: 0, y1: LTOP, x2: 0, y2: LBOT, stroke: "#8a8a8a", "stroke-width": 1, "stroke-dasharray": "3 3", visibility: "hidden" });
+  var marks = SER.map(function (s) {
+    return el("circle", { cx: 0, cy: 0, r: 4.2, fill: "#fff", stroke: s.c, "stroke-width": 2.2, visibility: "hidden" });
+  });
+
+  // zone interactive (un seul arrêt clavier ; flèches gauche/droite)
+  var lineHit = el("g", { id: "lineHit", tabindex: "0" });
+  el("rect", { "class": "focus-ring", x: LX0 - 4, y: LTOP - 8, width: lx(39) + 8 - LX0 + 4, height: LBOT - LTOP + 12, rx: 3 }, lineHit);
+  el("rect", { x: LX0 - 4, y: LTOP - 8, width: lx(39) + 8 - LX0 + 4, height: LBOT - LTOP + 12, fill: "transparent" }, lineHit);
+  lineHit.setAttribute("aria-label", "Évolution trimestrielle de 2017 à octobre 2026 : utiliser les flèches gauche et droite pour parcourir les trimestres");
+
+  // ============ Panneau droit : barres par motif ============
+  var RX0 = 764, RX1 = 1075, RMAX = 50, RTOP = 69, PITCH = 47.5, BH = 10.8;
+  var rx = function (v) { return RX0 + v / RMAX * (RX1 - RX0); };
+  var AX_Y = 400;
+  var ROWPOS = [0, 2, 3, 4, 5, 6];
+
+  txt(917, 27, "Barrières à l’embauche par motif", { "text-anchor": "middle", "font-size": 19.5, "font-weight": 700, fill: "#1b1b1b" });
+
+  el("line", { x1: RX0, y1: 62, x2: RX0, y2: AX_Y, stroke: C.axis, "stroke-width": 1.3 });
+  el("line", { x1: RX0, y1: AX_Y, x2: RX1 + 4, y2: AX_Y, stroke: C.axis, "stroke-width": 1.3 });
+  for (var t = 0; t <= RMAX; t += 10) {
+    el("line", { x1: rx(t), y1: AX_Y, x2: rx(t), y2: AX_Y + 5, stroke: C.axis, "stroke-width": 1.3 });
+    txt(rx(t), AX_Y + 22, String(t), { "text-anchor": "middle" });
+  }
+
+  var LABELS = [
+    ["Barrières à l’embauche"],
+    ["Main-d’œuvre compétente", "indisponible"],
+    ["Incertitude sur la situation", "économique"],
+    ["Coûts liés à l’emploi"],
+    ["Réglementation"],
+    ["Autres motifs"]
+  ];
+
+  var rows = [];
+  MOT.forEach(function (m, i) {
+    var top = RTOP + PITCH * ROWPOS[i];
+    var mid = top + 1.5 * BH;
+    var g = el("g", { "class": "row", tabindex: "0" });
+    el("rect", { "class": "hit", x: 520, y: top - 7, width: 580, height: 3 * BH + 14 }, g);
+
+    var lines = LABELS[i];
+    lines.forEach(function (s, k) {
+      var y = mid + 5.5 + (k - (lines.length - 1) / 2) * 20;
+      txt(748, y, s, { "text-anchor": "end" }, g);
+    });
+
+    SER.forEach(function (s, k) {
+      el("rect", { x: RX0, y: top + k * BH, width: rx(m[1][k]) - RX0, height: BH, fill: s.c }, g);
+    });
+    SER.forEach(function (s, k) {
+      el("circle", { cx: rx(m[2][k]), cy: top + k * BH + BH / 2, r: 4.3, fill: "#fff", stroke: "#000", "stroke-width": 1.7 }, g);
+    });
+
+    var vals = SER.map(function (s, k) { return { k: s.k, c: s.c, v26: m[1][k], v25: m[2][k], d: delta(m[1][k], m[2][k]) }; });
+    g.setAttribute("aria-label", LABELS[i].join(" ") + " : " + vals.map(function (v) {
+      return v.k + " " + fr(v.v26) + " % en octobre 2026, " + fr(v.v25) + " % en octobre 2025, écart " + frDelta(v.d);
+    }).join(" ; "));
+    rows.push({ g: g, name: m[0], vals: vals });
+  });
+
+  // légende droite
+  var GX = 967;
+  SER.forEach(function (s, k) {
+    var y = 256 + k * 19;
+    el("rect", { x: GX, y: y - 6, width: 12, height: 12, fill: s.c });
+    txt(GX + 18, y + 5.5, s.k);
+  });
+  el("rect", { x: GX, y: 331 - 6, width: 12, height: 12, fill: "#E2E2E2" });
+  txt(GX + 18, 331 + 5.5, "oct-26");
+  el("circle", { cx: GX + 6, cy: 350, r: 4.3, fill: "#fff", stroke: "#000", "stroke-width": 1.7 });
+  txt(GX + 18, 350 + 5.5, "oct-25");
+
+  // ============ Tableaux accessibles ============
+  var t1 = document.createElement("table"); t1.className = "sr-only";
+  var h1 = "<caption>Proportion d'entreprises déclarant des barrières à l'embauche, par trimestre et par secteur, en %</caption>" +
+    "<thead><tr><th scope='col'>Trimestre</th><th scope='col'>Construction</th><th scope='col'>Industrie</th><th scope='col'>Services</th></tr></thead><tbody>";
+  TS.forEach(function (r) {
+    h1 += "<tr><th scope='row'>" + MOIS[r[1]] + " " + r[0] + "</th>" + [2, 3, 4].map(function (k) {
+      return "<td>" + (r[k] === null ? "non posée" : fr(r[k]) + " %") + "</td>";
+    }).join("") + "</tr>";
+  });
+  t1.innerHTML = h1 + "</tbody>"; sr.appendChild(t1);
+
+  var t2 = document.createElement("table"); t2.className = "sr-only";
+  var h2 = "<caption>Barrières à l'embauche par motif, octobre 2026 et octobre 2025, en %</caption>" +
+    "<thead><tr><th scope='col'>Motif</th><th scope='col'>Construction oct-26</th><th scope='col'>Construction oct-25</th>" +
+    "<th scope='col'>Industrie oct-26</th><th scope='col'>Industrie oct-25</th><th scope='col'>Services oct-26</th><th scope='col'>Services oct-25</th></tr></thead><tbody>";
+  rows.forEach(function (r) {
+    h2 += "<tr><th scope='row'>" + r.name + "</th>" + r.vals.map(function (v) {
+      return "<td>" + fr(v.v26) + " %</td><td>" + fr(v.v25) + " %</td>";
+    }).join("") + "</tr>";
+  });
+  t2.innerHTML = h2 + "</tbody>"; sr.appendChild(t2);
+
+  // ============ Infobulle ============
+  function scale() { return svg.getBoundingClientRect().width / 1100; }
+  function toClient(x, y) {
+    var b = svg.getBoundingClientRect(), s = scale();
+    return [b.left + x * s, b.top + y * s];
+  }
+  function place(clientX, clientY) {
+    var cb = chart.getBoundingClientRect();
+    var tw = tip.offsetWidth, th = tip.offsetHeight;
+    var x = clientX - cb.left + 14, y = clientY - cb.top - th - 10;
+    if (x + tw > cb.width) x = clientX - cb.left - tw - 14;
+    if (x < 0) x = 0;
+    if (y < 0) y = clientY - cb.top + 16;
+    if (y + th > cb.height) y = Math.max(0, cb.height - th);
+    tip.style.left = x + "px";
+    tip.style.top = y + "px";
+  }
+  function hideAll() {
+    tip.classList.remove("show");
+    guide.setAttribute("visibility", "hidden");
+    marks.forEach(function (m) { m.setAttribute("visibility", "hidden"); });
+    rows.forEach(function (r) { r.g.classList.remove("active"); });
+  }
+
+  // --- gauche
+  var cur = TS.length - 1;
+  function showLine(idx, cx, cy) {
+    var r = TS[idx], i = qIndex(r[0], r[1]);
+    var html = "<strong class='h'>" + MOIS[r[1]].charAt(0).toUpperCase() + MOIS[r[1]].slice(1) + " " + r[0] + "</strong>";
+    if (r[2] === null) {
+      html += "<span class='nd'>Question non posée aux entreprises</span>";
+      guide.setAttribute("visibility", "hidden");
+      marks.forEach(function (m) { m.setAttribute("visibility", "hidden"); });
+    } else {
+      SER.forEach(function (s, k) {
+        html += "<div><span class='sw' style='background:" + s.c + "'></span>" + s.k + " : <b>" + fr(r[2 + k]) + " %</b></div>";
+        marks[k].setAttribute("cx", lx(i)); marks[k].setAttribute("cy", ly(r[2 + k])); marks[k].setAttribute("visibility", "visible");
+      });
+      guide.setAttribute("x1", lx(i)); guide.setAttribute("x2", lx(i)); guide.setAttribute("visibility", "visible");
+    }
+    tip.innerHTML = html;
+    tip.classList.add("show");
+    place(cx, cy);
+    cur = idx;
+  }
+  function idxFromClient(clientX) {
+    var b = svg.getBoundingClientRect();
+    var sx = (clientX - b.left) / scale();
+    var i = Math.round((sx - LX0) / QW);
+    // index trimestre -> index TS (TS[0] = avr. 2017 = i 1)
+    return Math.max(0, Math.min(TS.length - 1, i - 1));
+  }
+  function pointFor(idx) {
+    var r = TS[idx], i = qIndex(r[0], r[1]);
+    var v = r[2] === null ? 40 : r[2];
+    return toClient(lx(i), ly(v));
+  }
+  lineHit.addEventListener("mousemove", function (e) { hideRows(); showLine(idxFromClient(e.clientX), e.clientX, e.clientY); });
+  lineHit.addEventListener("mouseleave", hideAll);
+  lineHit.addEventListener("focus", function () { var p = pointFor(cur); showLine(cur, p[0], p[1]); });
+  lineHit.addEventListener("blur", hideAll);
+  lineHit.addEventListener("keydown", function (e) {
+    var n = cur;
+    if (e.key === "ArrowLeft") n = Math.max(0, cur - 1);
+    else if (e.key === "ArrowRight") n = Math.min(TS.length - 1, cur + 1);
+    else if (e.key === "Home") n = 0;
+    else if (e.key === "End") n = TS.length - 1;
+    else return;
+    e.preventDefault();
+    var p = pointFor(n); showLine(n, p[0], p[1]);
+  });
+  lineHit.addEventListener("touchstart", function (e) {
+    var t0 = e.touches[0]; hideRows(); showLine(idxFromClient(t0.clientX), t0.clientX, t0.clientY);
+  }, { passive: true });
+
+  // --- droite
+  function hideRows() { rows.forEach(function (r) { r.g.classList.remove("active"); }); }
+  function showRow(r, cx, cy) {
+    var html = "<strong class='h'>" + r.name + "</strong>";
+    r.vals.forEach(function (v) {
+      var cls = v.d > 0 ? "up" : v.d < 0 ? "down" : "";
+      html += "<div class='m'><span class='sw' style='background:" + v.c + "'></span><b>" + v.k + "</b><br>" +
+        "oct-25 : " + fr(v.v25) + " % · oct-26 : " + fr(v.v26) + " %<br>" +
+        "Écart : <span class='delta " + cls + "'>" + frDelta(v.d) + "</span></div>";
+    });
+    tip.innerHTML = html;
+    tip.classList.add("show");
+    place(cx, cy);
+  }
+  rows.forEach(function (r) {
+    r.g.addEventListener("mouseenter", function (e) { guide.setAttribute("visibility", "hidden"); showRow(r, e.clientX, e.clientY); });
+    r.g.addEventListener("mousemove", function (e) { place(e.clientX, e.clientY); });
+    r.g.addEventListener("mouseleave", hideAll);
+    r.g.addEventListener("focus", function () {
+      var b = r.g.getBoundingClientRect();
+      r.g.classList.add("active");
+      showRow(r, b.left + b.width / 2, b.top + b.height / 2);
+    });
+    r.g.addEventListener("blur", hideAll);
+    r.g.addEventListener("touchstart", function (e) {
+      var t0 = e.touches[0];
+      hideAll();
+      r.g.classList.add("active");
+      showRow(r, t0.clientX, t0.clientY);
+    }, { passive: true });
+  });
+  document.addEventListener("touchstart", function (e) {
+    if (!e.target.closest || (!e.target.closest(".row") && !e.target.closest("#lineHit"))) hideAll();
+  }, { passive: true });
+})();
+</script>
+</body>
+</html>
