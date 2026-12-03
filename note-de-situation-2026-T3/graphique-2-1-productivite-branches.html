@@ -1,0 +1,378 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+  :root {
+    --blue: #264B96;
+    --text: #222;
+    --axis: #3a3a3a;
+  }
+  html, body { margin: 0; padding: 0; background: transparent; overflow: hidden; }
+  body { font-family: Marianne, "Segoe UI", Arial, Helvetica, sans-serif; color: var(--text); }
+  .chart { position: relative; width: 100%; margin: 0; }
+  svg { display: block; width: 100%; height: auto; overflow: visible; }
+  svg text { font-family: inherit; }
+  .row .hit { fill: transparent; }
+  .row:hover .hit, .row:focus .hit, .row.active .hit { fill: rgba(38, 75, 150, 0.07); }
+  .row { outline: none; cursor: default; }
+  .row:focus-visible .hit { stroke: var(--blue); stroke-width: 1.2; }
+  #lc { outline: none; }
+  #lc:focus-visible #lc-frame { stroke: var(--blue); stroke-width: 1.2; }
+  #lc-hit { cursor: crosshair; }
+  .tooltip {
+    position: absolute; z-index: 10; pointer-events: none;
+    background: #fff; color: var(--text);
+    border: 1px solid #cfd4dc; border-left: 4px solid var(--blue);
+    border-radius: 4px; padding: 8px 10px;
+    box-shadow: 0 4px 14px rgba(0, 0, 0, .15);
+    font-size: 13px; line-height: 1.5; white-space: nowrap;
+    opacity: 0; transition: opacity .12s ease;
+  }
+  .tooltip.show { opacity: 1; }
+  .tooltip strong { display: block; font-size: 14px; margin-bottom: 2px; }
+  .tooltip .sub { color: #666; font-size: 12px; margin-bottom: 3px; display: block; }
+  .tooltip .ln { display: inline-block; width: 14px; height: 0; border-top: 3px solid #000; margin-right: 6px; vertical-align: 3px; }
+  .tooltip .dm { display: inline-block; width: 8px; height: 8px; margin: 0 7px 0 1px; transform: rotate(45deg); vertical-align: 0; }
+  .tooltip .dt { display: inline-block; width: 11px; height: 11px; margin-right: 5px; border-radius: 50%; background: #000; vertical-align: -1px; }
+  .tooltip .v { font-weight: 700; }
+  .sr-only {
+    position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px;
+    overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0;
+  }
+</style>
+</head>
+<body>
+<div class="chart" id="chart">
+  <svg id="svg" viewBox="0 0 760 350" role="img" aria-describedby="svg-desc" xmlns="http://www.w3.org/2000/svg">
+    <desc id="svg-desc">Deux graphiques sur la productivité du travail salarié dans les branches marchandes non agricoles. À gauche, courbes trimestrielles de 2015 à 2026 en base 100 au 4e trimestre 2019 pour la zone euro, la France, l'Italie, l'Espagne, l'Allemagne et la Belgique : au dernier point, la zone euro atteint 103,1, la France 102,5, l'Italie 100,0, l'Espagne 100,3, l'Allemagne 102,1 et la Belgique 105,9. À droite, évolution en % entre le T4 2019 et le T2 2026 pour l'ensemble des branches, l'industrie, la construction et les services : la zone euro gagne 3,1 %, la France 2,7 %, la Belgique 5,9 %, l'Allemagne 1,6 %, l'Italie 0,0 % et l'Espagne −0,1 %. Le détail figure dans les tableaux de données qui suivent.</desc>
+  </svg>
+  <div class="tooltip" id="tip" role="status" aria-live="polite"></div>
+  <div id="sr"></div>
+</div>
+
+<script>
+(function () {
+  "use strict";
+
+  // Source : onglets « Graphique 2.1 (a) » et « Graphique 2.1 (b) » — Insee, comptes nationaux trimestriels ; Eurostat ; traitement Dares
+  // (a) base 100 = T4 2019 ; ligne i = trimestre i à partir du T1 2015 ; colonnes : Zone euro, France, Italie, Espagne, Allemagne, Belgique (null = pas de donnée)
+  var Q = [[98.9, 99, 101.3, 101.2, 97.5, 97], [98.9, 98.9, 101.5, 101.3, 97.9, 97.2], [98.8, 99, 100.7, 101.3, 97.9, 97.3], [98.8, 99.1, 100.3, 101.9, 97.8, 97.4], [98.9, 99.2, 100.5, 102.2, 98.8, 96.9], [98.6, 98.6, 100.4, 101.9, 98.7, 97.2], [98.6, 98.4, 101.1, 102, 98.6, 96.5], [99.2, 98.7, 101, 101.9, 98.5, 96.6], [99.5, 99.1, 100.9, 101.8, 99.7, 97.1], [99.6, 99.2, 100.5, 101.8, 100.3, 96.9], [100, 99.5, 99.9, 101.5, 101, 96.6], [100.5, 99.9, 101.1, 101.8, 101.6, 97.4], [100.1, 99.2, 99.9, 102.4, 101.1, 97.2], [99.9, 99.2, 99.7, 102, 101, 97.3], [99.9, 99.9, 100, 102, 100.2, 97.6], [100.3, 100.5, 100.7, 101.7, 100.6, 98.4], [100.2, 101.2, 100.3, 101.1, 100.7, 98.4], [100.2, 101.3, 100.3, 100.5, 100, 98.8], [100.3, 101.2, 99.8, 100.3, 100.4, 99.4], [100, 100, 100, 100, 100, 100], [97.3, 95.1, 94.4, 96.5, 97.9, 98.8], [88.6, 86.4, 84.1, 82.7, 89.4, 87.9], [98.1, 95.9, 96.5, 97.4, 97.3, 98], [98.3, 95.8, 96.2, 96.3, 99.1, 98.3], [99.5, 95.7, 98, 97.8, 98.9, 99.2], [100.7, 96.2, 99.6, 98.1, 101, 99.6], [101.5, 97.6, 100.6, 98, 101.2, 100.1], [101.8, 97.3, 102.4, 99.8, 101.8, 100.6], [101.9, 96.7, 103.3, 101.4, 101.1, 101.1], [102.3, 96.9, 103.4, 102.7, 100.6, 101.7], [102.8, 97.2, 104.2, 103.5, 100.7, 102.4], [102.4, 97.4, 102.4, 102.5, 100.7, 102.5], [101.7, 97.3, 102.3, 102, 100.1, 102.6], [101.3, 98.6, 102.2, 100.8, 98.9, 102.7], [101.5, 99.1, 102.2, 100.3, 99.5, 103.1], [101.4, 99.9, 101.1, 100.2, 100.5, 103.5], [101.4, 100.2, 100.8, 100.8, 99.8, 103.7], [101.5, 100.5, 100.2, 101.6, 99.6, 103.7], [101.8, 101.2, 99.6, 100.9, 99.5, 103.9], [101.7, 101, 100.1, 100.1, 99.2, 103.6], [102.3, 101.3, 99.7, 100.5, 99.7, 104.2], [102.1, 101.6, 100.4, 100.2, 99.7, 104.3], [102.5, 102.2, 100.6, 100.2, 100, 104.8], [102.5, 102.6, 100.3, 100.1, 100.4, 105], [102.4, 102.7, 100.3, 100.2, 101, 105.4], [103.1, 102.7, 100, 99.9, 101.6, 105.9], [null, 102.5, null, 100.3, 102.1, null]];
+  var SER = [
+    { k: "Zone euro", c: "#000000", w: 2.8 },
+    { k: "France",    c: "#D8532A", w: 1.7 },
+    { k: "Italie",    c: "#264B96", w: 1.7 },
+    { k: "Espagne",   c: "#22A67F", w: 1.7 },
+    { k: "Allemagne", c: "#A8509E", w: 1.7 },
+    { k: "Belgique",  c: "#C19A2B", w: 1.7 }
+  ];
+
+  // (b) évolution T4 2019 -> T2 2026, en % : [pays, ensemble, industrie, construction, services]
+  var B = [
+    ["Espagne",   -0.1, -4.6, -19.2, 3.6],
+    ["Italie",     0.0, -1.0,  19.4, -1.1],
+    ["Allemagne",  1.6,  2.7, -24.0, 3.9],
+    ["France",     2.7,  1.2,  -9.2, 3.9],
+    ["Zone euro",  3.1,  4.2, -10.7, 4.4],
+    ["Belgique",   5.9,  0.6,   6.0, 7.4]
+  ];
+  var HIGHLIGHT = { "France": true, "Zone euro": true };
+  var CAT = [
+    { k: "Branches marchandes non agricoles", c: "#000000" },
+    { k: "Industrie",    c: "#A8509E" },
+    { k: "Construction", c: "#E8917B" },
+    { k: "Services",     c: "#3AA6A0" }
+  ];
+
+  var NS = "http://www.w3.org/2000/svg";
+  var C = { blue: "#264B96", axis: "#3a3a3a", text: "#222", grid: "#8a8a8a" };
+
+  var svg = document.getElementById("svg");
+  var tip = document.getElementById("tip");
+  var chart = document.getElementById("chart");
+  var sr = document.getElementById("sr");
+
+  function el(name, attrs, parent) {
+    var n = document.createElementNS(NS, name);
+    for (var k in attrs) if (attrs.hasOwnProperty(k)) n.setAttribute(k, attrs[k]);
+    (parent || svg).appendChild(n);
+    return n;
+  }
+  function fr(v) { return v.toFixed(1).replace(".", ","); }
+  function sgn(v) { return (v > 0 ? "+" : v < 0 ? "−" : "") + fr(Math.abs(v)); }
+  function nb(v) { return sgn(v) + "\u00A0%"; }
+  function qlabel(i) { return "T" + (i % 4 + 1) + " " + (2015 + Math.floor(i / 4)); }
+
+  // ======================= Panneau gauche : courbes =======================
+  var LX0 = 53, LX1 = 355, NQ = 47;            // axe X : 0 -> 47 trimestres
+  var TOP = 62, BOT = 312, VMIN = 80, VMAX = 110;
+  var dx = (LX1 - LX0) / NQ;
+  var lx = function (i) { return LX0 + i * dx; };
+  var ly = function (v) { return BOT - (v - VMIN) / (VMAX - VMIN) * (BOT - TOP); };
+
+  // Titre
+  [["Branches marchandes non agricoles", 18], ["(2019 T4 = 100)", 34]].forEach(function (s) {
+    var t = el("text", { x: (LX0 + LX1) / 2, y: s[1], "text-anchor": "middle", "font-size": 13, "font-weight": 700, fill: "#1b1b1b" });
+    t.textContent = s[0];
+  });
+
+  // Ligne de référence 100 (pointillés gris)
+  el("line", { x1: LX0, y1: ly(100), x2: LX1, y2: ly(100), stroke: C.grid, "stroke-width": 1, "stroke-dasharray": "4 3" });
+
+  // Axes
+  el("line", { x1: LX0, y1: TOP, x2: LX0, y2: BOT, stroke: C.axis, "stroke-width": 1 });
+  el("line", { x1: LX0, y1: BOT, x2: LX1, y2: BOT, stroke: C.axis, "stroke-width": 1 });
+  for (var v = VMIN; v <= VMAX; v += 5) {
+    el("line", { x1: LX0 - 4, y1: ly(v), x2: LX0, y2: ly(v), stroke: C.axis, "stroke-width": 1 });
+    var yl = el("text", { x: LX0 - 8, y: ly(v) + 4, "text-anchor": "end", "font-size": 11, fill: C.text });
+    yl.textContent = String(v);
+  }
+  for (var y = 2015; y <= 2026; y++) {
+    var xx = lx((y - 2015) * 4);
+    el("line", { x1: xx, y1: BOT, x2: xx, y2: BOT + 4, stroke: C.axis, "stroke-width": 1 });
+    var xl = el("text", { x: xx + 3, y: BOT + 12, "text-anchor": "end", "font-size": 11, fill: C.text,
+      transform: "rotate(-45 " + (xx + 3) + " " + (BOT + 12) + ")" });
+    xl.textContent = String(y);
+  }
+
+  // Courbes (Zone euro tracée en dernier, donc au premier plan)
+  for (var s = SER.length - 1; s >= 0; s--) {
+    var d = "", pen = false;
+    Q.forEach(function (row, i) {
+      var val = row[s];
+      if (val === null || val === undefined) { pen = false; return; }
+      d += (pen ? "L" : "M") + lx(i).toFixed(2) + " " + ly(val).toFixed(2);
+      pen = true;
+    });
+    el("path", { d: d, fill: "none", stroke: SER[s].c, "stroke-width": SER[s].w, "stroke-linejoin": "round", "stroke-linecap": "round" });
+  }
+
+  // Légende (dans le tracé, en bas à gauche)
+  SER.forEach(function (S, i) {
+    var yy = 191 + i * 18.7;
+    el("line", { x1: 77, y1: yy, x2: 105, y2: yy, stroke: S.c, "stroke-width": S.k === "Zone euro" ? 2.8 : 1.7 });
+    var t = el("text", { x: 111, y: yy + 4, "font-size": 11.5, fill: C.text });
+    t.textContent = S.k;
+  });
+
+  // Zone interactive + repères de survol
+  var lc = el("g", { id: "lc", tabindex: "0" });
+  el("rect", { id: "lc-frame", x: LX0, y: TOP - 4, width: LX1 - LX0 + 4, height: BOT - TOP + 4, fill: "none" }, lc);
+  var guide = el("g", { visibility: "hidden", "pointer-events": "none" }, lc);
+  var gline = el("line", { x1: 0, y1: TOP, x2: 0, y2: BOT, stroke: "#6b6b6b", "stroke-width": 1 }, guide);
+  var gdots = SER.map(function (S) { return el("circle", { cx: 0, cy: 0, r: 3.2, fill: S.c, stroke: "#fff", "stroke-width": 1 }, guide); });
+  el("rect", { id: "lc-hit", x: LX0, y: TOP - 4, width: LX1 - LX0 + 4, height: BOT - TOP + 4, fill: "transparent" }, lc);
+  lc.setAttribute("aria-label", "Courbes de productivité par trimestre : utiliser les flèches gauche et droite pour parcourir les trimestres");
+  var curIdx = NQ - 2;
+
+  // ======================= Panneau droit : points par secteur =======================
+  var RX0 = 444, RX1 = 710, RMIN = -30, RMAX = 30;
+  var rx = function (v) { return RX0 + (v - RMIN) / (RMAX - RMIN) * (RX1 - RX0); };
+  var ry = function (i) { return 68.5 + 44.4 * i; };
+
+  [["Évolution par secteur entre le T4 2019", 18], ["et le T2 2026 (en %)", 34]].forEach(function (s) {
+    var t = el("text", { x: (RX0 + RX1) / 2, y: s[1], "text-anchor": "middle", "font-size": 13, "font-weight": 700, fill: "#1b1b1b" });
+    t.textContent = s[0];
+  });
+
+  // Axe X + zéro
+  el("line", { x1: rx(0), y1: TOP - 4, x2: rx(0), y2: BOT, stroke: C.grid, "stroke-width": 1 });
+  el("line", { x1: RX0, y1: BOT, x2: RX1, y2: BOT, stroke: C.axis, "stroke-width": 1 });
+  for (var t2 = RMIN; t2 <= RMAX; t2 += 10) {
+    el("line", { x1: rx(t2), y1: BOT, x2: rx(t2), y2: BOT + 4, stroke: C.axis, "stroke-width": 1 });
+    var tl = el("text", { x: rx(t2), y: BOT + 17, "text-anchor": "middle", "font-size": 11, fill: C.text });
+    tl.textContent = (t2 < 0 ? "−" : "") + Math.abs(t2);
+  }
+
+  function diamond(cx, cy, r, fill, g) {
+    return el("polygon", { points: cx + "," + (cy - r) + " " + (cx + r) + "," + cy + " " + cx + "," + (cy + r) + " " + (cx - r) + "," + cy,
+      fill: fill, stroke: "#fff", "stroke-width": 0.6 }, g);
+  }
+
+  var rows = [];
+  B.forEach(function (d, i) {
+    var name = d[0], vals = d.slice(1), y = ry(i), hl = !!HIGHLIGHT[name];
+    var g = el("g", { "class": "row", tabindex: "0" });
+    el("rect", { "class": "hit", x: 372, y: y - 22, width: 388, height: 44 }, g);
+
+    // pointillés bleus depuis le début de l'axe jusqu'au marqueur le plus à droite (point noir ou losange)
+    var mn = Math.max.apply(null, vals);
+    el("line", { x1: rx(RMIN) + 2, y1: y, x2: rx(mn), y2: y, stroke: C.blue, "stroke-width": 1.3, "stroke-dasharray": "1.2 2.2", "stroke-linecap": "round" }, g);
+
+    // point noir (ensemble) puis losanges par-dessus
+    el("circle", { cx: rx(vals[0]), cy: y, r: 5.7, fill: "#000" }, g);
+    diamond(rx(vals[2]), y, 4.4, CAT[2].c, g);
+    diamond(rx(vals[1]), y, 4.4, CAT[1].c, g);
+    diamond(rx(vals[3]), y, 4.4, CAT[3].c, g);
+
+    // libellé du pays
+    var lab = el("text", { x: 432, y: y + 4, "text-anchor": "end", "font-size": 11.5, "font-weight": hl ? 700 : 400, fill: hl ? "#fff" : C.text }, g);
+    lab.textContent = name;
+    if (hl) {
+      var w;
+      try { w = lab.getBBox().width; } catch (e) { w = name.length * 6.6; }
+      var bg = el("rect", { x: 432 - w - 6, y: y - 9.5, width: w + 12, height: 19, fill: C.blue }, null);
+      g.insertBefore(bg, lab);
+    }
+
+    g.setAttribute("aria-label", name + " : " + CAT.map(function (c, k) { return c.k + " " + nb(vals[k]); }).join(", "));
+    rows.push({ g: g, name: name, vals: vals });
+  });
+
+  // Légende (à droite)
+  var LGX = 618;
+  el("circle", { cx: LGX, cy: 143, r: 5.7, fill: "#000" });
+  ["Branches marchandes", "non agricoles"].forEach(function (s, k) {
+    var t = el("text", { x: LGX + 12, y: 139 + k * 15, "font-size": 11.5, fill: C.text }); t.textContent = s;
+  });
+  [[1, 182], [2, 220.5], [3, 259]].forEach(function (p) {
+    diamond(LGX, p[1], 4.4, CAT[p[0]].c, svg);
+    var t = el("text", { x: LGX + 12, y: p[1] + 4, "font-size": 11.5, fill: C.text }); t.textContent = CAT[p[0]].k;
+  });
+
+  // ======================= Tableaux accessibles =======================
+  function table(caption, heads, bodyRows) {
+    var tb = document.createElement("table");
+    tb.className = "sr-only";
+    var h = "<caption>" + caption + "</caption><thead><tr>";
+    heads.forEach(function (x) { h += "<th scope='col'>" + x + "</th>"; });
+    h += "</tr></thead>";
+    tb.innerHTML = h;
+    var body = document.createElement("tbody");
+    bodyRows.forEach(function (r) {
+      var tr = document.createElement("tr");
+      r.forEach(function (txt, k) {
+        var c = document.createElement(k === 0 ? "th" : "td");
+        if (k === 0) c.scope = "row";
+        c.textContent = txt; tr.appendChild(c);
+      });
+      body.appendChild(tr);
+    });
+    tb.appendChild(body);
+    sr.appendChild(tb);
+  }
+  table("Productivité du travail salarié dans les branches marchandes non agricoles (base 100 au T4 2019)",
+    ["Trimestre"].concat(SER.map(function (S) { return S.k; })),
+    Q.map(function (row, i) { return [qlabel(i)].concat(row.map(function (v) { return v === null ? "n.d." : fr(v); })); }));
+  table("Évolution de la productivité entre le T4 2019 et le T2 2026, en %",
+    ["Pays"].concat(CAT.map(function (c) { return c.k; })),
+    B.map(function (d) { return [d[0]].concat(d.slice(1).map(nb)); }));
+
+  // ======================= Infobulle =======================
+  function place(clientX, clientY) {
+    var cb = chart.getBoundingClientRect();
+    var tw = tip.offsetWidth, th = tip.offsetHeight;
+    var x = clientX - cb.left + 14, y = clientY - cb.top - th - 10;
+    if (x + tw > cb.width) x = clientX - cb.left - tw - 14;
+    if (x < 0) x = 0;
+    if (y < 0) y = clientY - cb.top + 16;
+    if (y + th > cb.height) y = Math.max(0, cb.height - th);
+    tip.style.left = x + "px";
+    tip.style.top = y + "px";
+  }
+  function toClient(sx, sy) {
+    var p = svg.createSVGPoint(); p.x = sx; p.y = sy;
+    var m = p.matrixTransform(svg.getScreenCTM());
+    return { x: m.x, y: m.y };
+  }
+  function toSvgX(clientX) {
+    var p = svg.createSVGPoint(); p.x = clientX; p.y = 0;
+    return p.matrixTransform(svg.getScreenCTM().inverse()).x;
+  }
+  function hide() {
+    tip.classList.remove("show");
+    guide.setAttribute("visibility", "hidden");
+    rows.forEach(function (r) { r.g.classList.remove("active"); });
+  }
+
+  // --- courbes
+  function showQ(i, clientX, clientY) {
+    i = Math.max(0, Math.min(Q.length - 1, i));
+    curIdx = i;
+    var row = Q[i];
+    gline.setAttribute("x1", lx(i)); gline.setAttribute("x2", lx(i));
+    SER.forEach(function (S, k) {
+      var v = row[k];
+      if (v === null) gdots[k].setAttribute("visibility", "hidden");
+      else { gdots[k].setAttribute("visibility", "visible"); gdots[k].setAttribute("cx", lx(i)); gdots[k].setAttribute("cy", ly(v)); }
+    });
+    guide.setAttribute("visibility", "visible");
+    var html = "<strong>" + qlabel(i) + "</strong><span class='sub'>Base 100 = T4 2019</span>";
+    SER.forEach(function (S, k) {
+      var v = row[k];
+      html += "<span class='ln' style='border-top-color:" + S.c + "'></span>" + S.k + " : <span class='v'>" + (v === null ? "n.d." : fr(v)) + "</span><br>";
+    });
+    tip.innerHTML = html;
+    tip.classList.add("show");
+    place(clientX, clientY);
+  }
+  var hit = document.getElementById("lc-hit");
+  function idxFromEvent(cx) { return Math.round((toSvgX(cx) - LX0) / dx); }
+  hit.addEventListener("mousemove", function (e) { showQ(idxFromEvent(e.clientX), e.clientX, e.clientY); });
+  hit.addEventListener("mouseleave", hide);
+  hit.addEventListener("touchstart", function (e) { var t0 = e.touches[0]; showQ(idxFromEvent(t0.clientX), t0.clientX, t0.clientY); }, { passive: true });
+  hit.addEventListener("touchmove", function (e) { var t0 = e.touches[0]; showQ(idxFromEvent(t0.clientX), t0.clientX, t0.clientY); }, { passive: true });
+  function kbShow() {
+    var c = toClient(lx(curIdx), TOP + 20);
+    showQ(curIdx, c.x, c.y);
+  }
+  lc.addEventListener("focus", kbShow);
+  lc.addEventListener("blur", hide);
+  lc.addEventListener("keydown", function (e) {
+    if (e.key === "ArrowLeft") { curIdx = Math.max(0, curIdx - 1); kbShow(); e.preventDefault(); }
+    else if (e.key === "ArrowRight") { curIdx = Math.min(Q.length - 1, curIdx + 1); kbShow(); e.preventDefault(); }
+    else if (e.key === "Home") { curIdx = 0; kbShow(); e.preventDefault(); }
+    else if (e.key === "End") { curIdx = Q.length - 1; kbShow(); e.preventDefault(); }
+    else if (e.key === "Escape") { hide(); }
+  });
+
+  // --- points par secteur
+  function showRow(r, clientX, clientY) {
+    var html = "<strong>" + r.name + "</strong><span class='sub'>Évolution T4 2019 – T2 2026</span>";
+    CAT.forEach(function (c, k) {
+      var mark = k === 0 ? "<span class='dt'></span>" : "<span class='dm' style='background:" + c.c + "'></span>";
+      html += mark + c.k + " : <span class='v'>" + nb(r.vals[k]) + "</span><br>";
+    });
+    tip.innerHTML = html;
+    tip.classList.add("show");
+    place(clientX, clientY);
+  }
+  rows.forEach(function (r) {
+    r.g.addEventListener("mouseenter", function (e) { showRow(r, e.clientX, e.clientY); });
+    r.g.addEventListener("mousemove", function (e) { place(e.clientX, e.clientY); });
+    r.g.addEventListener("mouseleave", hide);
+    r.g.addEventListener("focus", function () {
+      var b = r.g.getBoundingClientRect();
+      r.g.classList.add("active");
+      showRow(r, b.left + b.width / 2, b.top + b.height / 2);
+    });
+    r.g.addEventListener("blur", hide);
+    r.g.addEventListener("touchstart", function (e) {
+      var t0 = e.touches[0];
+      rows.forEach(function (o) { o.g.classList.remove("active"); });
+      r.g.classList.add("active");
+      showRow(r, t0.clientX, t0.clientY);
+    }, { passive: true });
+  });
+  document.addEventListener("touchstart", function (e) {
+    if (!e.target.closest || (!e.target.closest(".row") && !e.target.closest("#lc"))) hide();
+  }, { passive: true });
+})();
+</script>
+<script>
+  (function () {
+    var params = new URLSearchParams(window.location.search);
+    var embedId = params.get('embedId');
+    if (!embedId) return;
+    function sendHeight() {
+      var h = document.documentElement.scrollHeight;
+      window.parent.postMessage({ type: 'daresHeight', id: embedId, height: h }, '*');
+    }
+    window.addEventListener('load', sendHeight);
+    window.addEventListener('resize', sendHeight);
+    if (window.ResizeObserver) new ResizeObserver(sendHeight).observe(document.body);
+  })();
+</script>
+</body>
+</html>
