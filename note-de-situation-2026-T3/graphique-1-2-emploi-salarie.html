@@ -232,7 +232,7 @@
     var body = document.createElement("tbody");
     RAW.forEach(function (r) {
       var tr = document.createElement("tr");
-      [lab(r)].concat(P.series.map(function (s) { return nb(r[s.i]); })).concat([nb(r[2])]).forEach(function (txt, k) {
+      [lab(r)].concat(P.series.map(function (s) { return nb(r[s.i]); })).concat([nb(r[2])]).forEach(function (txt, milliers) {
         var c = document.createElement(k === 0 ? "th" : "td");
         if (k === 0) c.scope = "row";
         c.textContent = txt; tr.appendChild(c);
