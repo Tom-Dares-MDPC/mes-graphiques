@@ -1,0 +1,296 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+  :root {
+    --blue: #264B96;
+    --text: #222;
+    --axis: #3a3a3a;
+  }
+  html, body { margin: 0; padding: 0; background: transparent; overflow: hidden; }
+  body { font-family: Marianne, "Segoe UI", Arial, Helvetica, sans-serif; color: var(--text); }
+  .chart { position: relative; width: 100%; margin: 0; }
+  svg { display: block; width: 100%; height: auto; overflow: visible; }
+  svg text { font-family: inherit; }
+  .col .hit { fill: transparent; }
+  .col:hover .hit, .col:focus .hit, .col.active .hit { fill: rgba(38, 75, 150, 0.08); }
+  .col { outline: none; cursor: default; }
+  .col:focus-visible .hit { stroke: var(--blue); stroke-width: 1.2; }
+  .tooltip {
+    position: absolute; z-index: 10; pointer-events: none;
+    background: #fff; color: var(--text);
+    border: 1px solid #cfd4dc; border-left: 4px solid var(--blue);
+    border-radius: 4px; padding: 8px 10px;
+    box-shadow: 0 4px 14px rgba(0, 0, 0, .15);
+    font-size: 13px; line-height: 1.5; white-space: nowrap;
+    opacity: 0; transition: opacity .12s ease;
+  }
+  .tooltip.show { opacity: 1; }
+  .tooltip strong { display: block; font-size: 14px; margin-bottom: 2px; }
+  .tooltip .sw { display: inline-block; width: 9px; height: 9px; margin-right: 6px; vertical-align: baseline; }
+  .tooltip .dt { display: inline-block; width: 9px; height: 9px; margin-right: 6px; border-radius: 50%; background: #000; }
+  .tooltip .v { font-weight: 700; }
+  .tooltip .tot { margin-top: 3px; padding-top: 3px; border-top: 1px solid #e2e5ea; font-weight: 700; }
+  .sr-only {
+    position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px;
+    overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0;
+  }
+</style>
+</head>
+<body>
+<div class="chart" id="chart">
+  <svg id="svg" viewBox="0 0 700 424" role="img" aria-describedby="svg-desc" xmlns="http://www.w3.org/2000/svg">
+    <desc id="svg-desc">Deux graphiques en barres verticales empilées présentant l'évolution cumulée de l'emploi salarié depuis le 1er trimestre 2024, en milliers, entre le 1er trimestre 2024 et le 3e trimestre 2026. À gauche, contribution par type de contrat (emploi à durée indéterminée, contrat à durée déterminée hors alternance, alternance, intérim, autre contrat) ; à droite, contribution par tranche d'âge (15 à 29 ans, 30 à 54 ans, 55 ans ou plus). Une ligne noire indique l'évolution de l'ensemble, qui atteint −137,7 milliers au 3e trimestre 2026. Le détail figure dans les tableaux de données qui suivent.</desc>
+  </svg>
+  <div class="tooltip" id="tip" role="status" aria-live="polite"></div>
+  <div id="sr"></div>
+</div>
+
+<script>
+(function () {
+  "use strict";
+
+  // Source : onglet « Graphique 1.2 » — Acoss-Urssaf, Dares, Insee, estimations trimestrielles d'emploi
+  // [année, trimestre, ensemble, CDI, CDD hors alternance, alternance, intérim, autre contrat, 15-29, 30-54, 55+]
+  var RAW = [
+    [2024, "T1",   0,     0,     0,     0,     0,     0,    0,      0,     0],
+    [2024, "T2", -23,    36.2, -33.7,  -2.6, -17.7,  -5.3, -49.2, -13.3,  39.5],
+    [2024, "T3",  -1.8,  47.1, -22.4,   1.1, -27.4,  -0.2, -34.2, -37.2,  69.7],
+    [2024, "T4", -14.7,  61.3, -42.9,   7.1, -41.6,   1.4, -42.8, -61,    89],
+    [2025, "T1", -20.9,  24.8, -13.9,   6.9, -44.1,   5.4, -45.7, -78.6, 103.5],
+    [2025, "T2", -27.1,  32.8, -24,     1.4, -41.5,   4.2, -65.6, -88.4, 126.9],
+    [2025, "T3", -28.8,  65.5, -24.5, -26.1, -48.8,   5.1, -85.9, -107,   164.1],
+    [2025, "T4", -94.3,  28.6, -44.4, -36.8, -46.6,   4.9, -116.2, -159,  180.9],
+    [2026, "T1", -80.4,   5.9,  -8.5, -37,   -47.7,   7,   -115,  -173.5, 208.1],
+    [2026, "T2", -108.7,  4.4, -21.5, -44.8, -53.8,   6.8, -134.9, -204,  230.2],
+    [2026, "T3", -137.7, -15.2, -14.7, -68.2, -45.8,  6.2, -150.2, -237,  249.4]
+  ];
+
+  var COL = {
+    cdi: "#264B96", cdd: "#1FB38F", alt: "#EE8E7A", int: "#A3509F", aut: "#C19A2B",
+    j: "#EE8E7A", m: "#1FB38F", s: "#264B96",
+    axis: "#3a3a3a", text: "#222", grid: "#8a8a8a"
+  };
+
+  // Ordre d'empilement : pour les valeurs positives (de l'axe vers l'extérieur) ; les valeurs négatives suivent l'ordre inverse
+  var PANELS = [
+    {
+      id: "contrat", title: "Contribution par type de contrat",
+      x0: 46, x1: 336, vmin: -200, vmax: 200, step: 50,
+      series: [
+        { k: "cdi", i: 3, label: "Emploi à durée indéterminée", color: COL.cdi },
+        { k: "cdd", i: 4, label: "Contrat à durée déterminée, hors alternance", color: COL.cdd },
+        { k: "alt", i: 5, label: "Alternance", color: COL.alt },
+        { k: "int", i: 6, label: "Intérim", color: COL.int },
+        { k: "aut", i: 7, label: "Autre contrat", color: COL.aut }
+      ],
+      negOrder: ["aut", "int", "alt", "cdd", "cdi"],
+      legendY: 50
+    },
+    {
+      id: "age", title: "Contribution par tranche d'âge",
+      x0: 394, x1: 684, vmin: -400, vmax: 400, step: 100,
+      series: [
+        { k: "j", i: 8, label: "15 à 29 ans", color: COL.j },
+        { k: "m", i: 9, label: "30 à 54 ans", color: COL.m },
+        { k: "s", i: 10, label: "55 ans ou plus", color: COL.s }
+      ],
+      negOrder: ["m", "j", "s"],
+      legendY: 50
+    }
+  ];
+
+  var NS = "http://www.w3.org/2000/svg";
+  var TOP = 38, AXIS_Y = 368, BW = 20, DOT_R = 3.6;
+  var N = RAW.length;
+
+  var svg = document.getElementById("svg");
+  var tip = document.getElementById("tip");
+  var chart = document.getElementById("chart");
+  var sr = document.getElementById("sr");
+
+  function el(name, attrs, parent) {
+    var n = document.createElementNS(NS, name);
+    for (var k in attrs) if (attrs.hasOwnProperty(k)) n.setAttribute(k, attrs[k]);
+    (parent || svg).appendChild(n);
+    return n;
+  }
+  function fr(v) { return v.toFixed(1).replace(".", ","); }
+  function sgn(v) { return (v > 0 ? "+" : v < 0 ? "−" : "") + fr(Math.abs(v)); }
+  function nb(v) { return sgn(v) + "\u00A0k"; }
+  function lab(r) { return r[1] + " " + r[0]; }
+
+  var cols = [];
+
+  PANELS.forEach(function (P) {
+    var slot = (P.x1 - P.x0) / N;
+    var sy = function (v) { return TOP + (P.vmax - v) / (P.vmax - P.vmin) * (AXIS_Y - TOP); };
+    var cx = function (i) { return P.x0 + slot * (i + 0.5); };
+
+    // Titre
+    var t = el("text", { x: (P.x0 + P.x1) / 2, y: 18, "text-anchor": "middle", "font-size": 13.5, "font-weight": 700, fill: "#1b1b1b" });
+    t.textContent = P.title;
+
+    // Graduations Y
+    for (var v = P.vmin; v <= P.vmax; v += P.step) {
+      el("line", { x1: P.x0 - 4, y1: sy(v), x2: P.x0, y2: sy(v), stroke: COL.axis, "stroke-width": 1 });
+      var tl = el("text", { x: P.x0 - 8, y: sy(v) + 3.8, "text-anchor": "end", "font-size": 11, fill: COL.text });
+      tl.textContent = (v < 0 ? "−" : "") + Math.abs(v);
+    }
+
+    // Barres empilées
+    var linePts = [];
+    RAW.forEach(function (r, i) {
+      var pos = 0, neg = 0;
+      var byKey = {};
+      P.series.forEach(function (s) { byKey[s.k] = s; });
+      // positifs : dans l'ordre des séries
+      P.series.forEach(function (s) {
+        var val = r[s.i];
+        if (val > 0) {
+          el("rect", { x: cx(i) - BW / 2, y: sy(pos + val), width: BW, height: sy(pos) - sy(pos + val), fill: s.color });
+          pos += val;
+        }
+      });
+      // négatifs : ordre inversé
+      P.negOrder.forEach(function (k) {
+        var s = byKey[k], val = r[s.i];
+        if (val < 0) {
+          el("rect", { x: cx(i) - BW / 2, y: sy(neg), width: BW, height: sy(neg + val) - sy(neg), fill: s.color });
+          neg += val;
+        }
+      });
+      linePts.push([cx(i), sy(r[2])]);
+    });
+
+    // Axe zéro et axes
+    el("line", { x1: P.x0, y1: sy(0), x2: P.x1, y2: sy(0), stroke: COL.axis, "stroke-width": 0.8 });
+    el("line", { x1: P.x0, y1: TOP, x2: P.x0, y2: AXIS_Y, stroke: COL.axis, "stroke-width": 1 });
+    el("line", { x1: P.x0, y1: AXIS_Y, x2: P.x1, y2: AXIS_Y, stroke: COL.axis, "stroke-width": 1 });
+
+    // Ligne Ensemble
+    el("polyline", {
+      points: linePts.map(function (p) { return p[0] + "," + p[1]; }).join(" "),
+      fill: "none", stroke: "#000", "stroke-width": 2, "stroke-linejoin": "round"
+    });
+    linePts.forEach(function (p) {
+      el("circle", { cx: p[0], cy: p[1], r: DOT_R, fill: "#000", stroke: "#fff", "stroke-width": 0.8 });
+    });
+
+    // Étiquettes de l'axe X : trimestres, années, séparateurs
+    RAW.forEach(function (r, i) {
+      var q = el("text", { x: cx(i), y: AXIS_Y + 16, "text-anchor": "middle", "font-size": 11, fill: COL.text });
+      q.textContent = r[1];
+    });
+    var years = [2024, 2025, 2026];
+    var bounds = [0, 0, 0, 0];
+    var idx = 0;
+    years.forEach(function (y, k) {
+      var first = -1, last = -1;
+      RAW.forEach(function (r, i) { if (r[0] === y) { if (first < 0) first = i; last = i; } });
+      bounds[k] = first; bounds[k + 1] = last + 1;
+      var yl = el("text", { x: P.x0 + slot * (first + last + 1) / 2, y: AXIS_Y + 36, "text-anchor": "middle", "font-size": 11, fill: COL.text });
+      yl.textContent = String(y);
+    });
+    bounds.forEach(function (b) {
+      var x = P.x0 + slot * b;
+      el("line", { x1: x, y1: AXIS_Y, x2: x, y2: AXIS_Y + 44, stroke: "#264B96", "stroke-width": 1 });
+    });
+
+    // Légende
+    var LX = P.x0 + 20, LY = P.legendY;
+    P.series.forEach(function (s, k) {
+      el("rect", { x: LX, y: LY + k * 18 - 6, width: 11, height: 11, fill: s.color });
+      var tx = el("text", { x: LX + 18, y: LY + k * 18 + 3.5, "font-size": 11, fill: COL.text });
+      tx.textContent = s.label;
+    });
+    var ey = LY + P.series.length * 18;
+    el("line", { x1: LX - 3, y1: ey - 0.5, x2: LX + 14, y2: ey - 0.5, stroke: "#000", "stroke-width": 2 });
+    el("circle", { cx: LX + 5.5, cy: ey - 0.5, r: DOT_R, fill: "#000" });
+    var et = el("text", { x: LX + 18, y: ey + 3.5, "font-size": 11, fill: COL.text });
+    et.textContent = "Ensemble";
+
+    // Zones de survol par trimestre
+    RAW.forEach(function (r, i) {
+      var g = el("g", { "class": "col", tabindex: "0" });
+      el("rect", { "class": "hit", x: P.x0 + slot * i, y: TOP - 4, width: slot, height: AXIS_Y - TOP + 4 }, g);
+      var parts = P.series.map(function (s) { return s.label + " " + nb(r[s.i]); });
+      g.setAttribute("aria-label", P.title + ", " + lab(r) + " : " + parts.join(", ") + ", ensemble " + nb(r[2]));
+      cols.push({ g: g, P: P, r: r });
+    });
+
+    // Tableau accessible
+    var tb = document.createElement("table");
+    tb.className = "sr-only";
+    var head = "<caption>" + P.title + " : évolution cumulée de l'emploi salarié depuis début 2024, en milliers</caption>" +
+      "<thead><tr><th scope='col'>Trimestre</th>" +
+      P.series.map(function (s) { return "<th scope='col'>" + s.label + "</th>"; }).join("") +
+      "<th scope='col'>Ensemble</th></tr></thead>";
+    tb.innerHTML = head;
+    var body = document.createElement("tbody");
+    RAW.forEach(function (r) {
+      var tr = document.createElement("tr");
+      [lab(r)].concat(P.series.map(function (s) { return nb(r[s.i]); })).concat([nb(r[2])]).forEach(function (txt, k) {
+        var c = document.createElement(k === 0 ? "th" : "td");
+        if (k === 0) c.scope = "row";
+        c.textContent = txt; tr.appendChild(c);
+      });
+      body.appendChild(tr);
+    });
+    tb.appendChild(body);
+    sr.appendChild(tb);
+  });
+
+  // --- Infobulle
+  function show(c, x, y) {
+    var html = "<strong>" + c.P.title.replace("Contribution par", "Par") + " · " + lab(c.r) + "</strong>";
+    c.P.series.forEach(function (s) {
+      html += "<span class='sw' style='background:" + s.color + "'></span>" + s.label + " : <span class='v'>" + nb(c.r[s.i]) + "</span><br>";
+    });
+    html += "<div class='tot'><span class='dt'></span>Ensemble : " + nb(c.r[2]) + "</div>";
+    tip.innerHTML = html;
+    tip.classList.add("show");
+    place(x, y);
+  }
+  function place(cx, cy) {
+    var cb = chart.getBoundingClientRect();
+    var tw = tip.offsetWidth, th = tip.offsetHeight;
+    var x = cx - cb.left + 14, y = cy - cb.top - th - 10;
+    if (x + tw > cb.width) x = cx - cb.left - tw - 14;
+    if (x < 0) x = 0;
+    if (y < 0) y = cy - cb.top + 16;
+    if (y + th > cb.height) y = Math.max(0, cb.height - th);
+    tip.style.left = x + "px";
+    tip.style.top = y + "px";
+  }
+  function hide() {
+    tip.classList.remove("show");
+    cols.forEach(function (c) { c.g.classList.remove("active"); });
+  }
+
+  cols.forEach(function (c) {
+    c.g.addEventListener("mouseenter", function (e) { show(c, e.clientX, e.clientY); });
+    c.g.addEventListener("mousemove", function (e) { place(e.clientX, e.clientY); });
+    c.g.addEventListener("mouseleave", hide);
+    c.g.addEventListener("focus", function () {
+      var b = c.g.getBoundingClientRect();
+      c.g.classList.add("active");
+      show(c, b.left + b.width / 2, b.top + b.height / 3);
+    });
+    c.g.addEventListener("blur", hide);
+    c.g.addEventListener("touchstart", function (e) {
+      var t0 = e.touches[0];
+      cols.forEach(function (o) { o.g.classList.remove("active"); });
+      c.g.classList.add("active");
+      show(c, t0.clientX, t0.clientY);
+    }, { passive: true });
+  });
+  document.addEventListener("touchstart", function (e) {
+    if (!e.target.closest || !e.target.closest(".col")) hide();
+  }, { passive: true });
+})();
+</script>
+</body>
+</html>
